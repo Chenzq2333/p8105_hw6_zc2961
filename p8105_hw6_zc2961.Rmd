@@ -113,4 +113,46 @@ city_results |>
 
 The estimated odds of arrest were lower for cases with male victims in `r sum(city_results$odds_ratio < 1)` of `r nrow(city_results)` cities. In `r sum(city_results$upper_ci < 1)` cities, the entire 95% interval fell below 1. The largest estimate was in `r last(city_results$city_state)` (OR `r sprintf("%.2f", last(city_results$odds_ratio))`), where the interval included 1.
 
+## Problem 2. Bootstrapping Central Park weather data
+
+```{r p2_weather_data}
+data("weather_df", package = "p8105.datasets")
+
+central_park =
+  weather_df |>
+  filter(name == "CentralPark_NY") |>
+  select(tmax, tmin, prcp) |>
+  drop_na()
+```
+
+```{r p2_weather_statistics}
+weather_statistics = function(data) {
+  fit = lm(tmax ~ tmin + prcp, data = data)
+  coefficients = broom::tidy(fit)
+
+  tmin_slope = coefficients$estimate[coefficients$term == "tmin"]
+  prcp_slope = coefficients$estimate[coefficients$term == "prcp"]
+
+  tibble(
+    r_squared = broom::glance(fit)$r.squared,
+    slope_ratio = tmin_slope / prcp_slope
+  )
+}
+
+weather_observed = weather_statistics(central_park)
+```
+
+```{r p2_weather_bootstrap}
+set.seed(2)
+
+weather_boot =
+  central_park |>
+  modelr::bootstrap(n = 5000) |>
+  mutate(statistics = map(strap, weather_statistics)) |>
+  select(.id, statistics) |>
+  unnest(cols = statistics)
+```
+
+I drew `r scales::comma(nrow(weather_boot), accuracy = 1)` bootstrap samples, each containing `r nrow(central_park)` Central Park days sampled with replacement. For each sample, I recorded the model’s R-squared and divided the minimum-temperature coefficient by the precipitation coefficient.
+
 
