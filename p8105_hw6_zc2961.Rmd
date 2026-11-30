@@ -289,4 +289,69 @@ birthweight_diagnostics |>
 Between fitted weights of about 2,500 and 4,000 g, the residuals fell on both sides of zero. Among the `r nrow(low_fitted)` births with fitted weights below 1,000 g, `r sum(low_fitted$residual > 0)` weighed more than the model predicted.
 
 
+### Comparing prediction errors
+
+```{r p3_cross_validation}
+set.seed(3)
+
+birthweight_cv =
+  modelr::crossv_mc(birthweight_df, n = 100, test = 0.2) |>
+  mutate(
+    proposed_fit = map(train, \(df) lm(birthweight_formula, data = df)),
+    length_gestation_fit = map(
+      train, \(df) lm(bwt ~ blength + gaweeks, data = df)
+    ),
+    interaction_fit = map(
+      train, \(df) lm(bwt ~ bhead * blength * babysex, data = df)
+    )
+  ) |>
+  mutate(
+    proposed = map2_dbl(proposed_fit, test, modelr::rmse),
+    length_gestation = map2_dbl(length_gestation_fit, test, modelr::rmse),
+    interaction = map2_dbl(interaction_fit, test, modelr::rmse)
+  ) |>
+  select(.id, proposed, length_gestation, interaction)
+
+cv_errors =
+  birthweight_cv |>
+  pivot_longer(-.id, names_to = "model", values_to = "rmse") |>
+  mutate(
+    model = factor(
+      model,
+      levels = c("proposed", "length_gestation", "interaction"),
+      labels = c("Proposed additive", "Length + gestational age", "Head × length × sex")
+    )
+  )
+```
+
+I compared the three models on the same `r nrow(birthweight_cv)` random 80/20 training and test splits. I fitted each model on the training births and calculated root mean squared error (RMSE) in grams on the held-out births.
+
+```{r p3_cv_summary}
+cv_errors |>
+  group_by(model) |>
+  summarise(
+    mean_rmse = mean(rmse),
+    median_rmse = median(rmse),
+    sd_rmse = sd(rmse),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    digits = 1,
+    col.names = c("Model", "Mean RMSE (g)", "Median RMSE (g)", "SD across splits (g)")
+  )
+```
+
+```{r p3_cv_plot}
+cv_errors |>
+  ggplot(aes(x = rmse, y = model)) +
+  geom_boxplot(fill = "#9ECAE1", width = 0.5, outlier.size = 1.3) +
+  labs(
+    title = "Birthweight prediction error on held-out births",
+    x = "Test RMSE (g)",
+    y = NULL
+  )
+```
+
+The proposed model had the lowest mean test RMSE. It improved on the length and gestational age model by `r sprintf("%.1f", mean(birthweight_cv$length_gestation - birthweight_cv$proposed))` g on average. The difference from the interaction model was smaller (`r sprintf("%.1f", mean(birthweight_cv$interaction - birthweight_cv$proposed))` g), with lower RMSE for the proposed model on `r sum(birthweight_cv$proposed < birthweight_cv$interaction)` of `r nrow(birthweight_cv)` splits.
+
 
