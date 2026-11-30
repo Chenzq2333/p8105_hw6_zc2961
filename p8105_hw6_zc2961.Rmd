@@ -155,4 +155,77 @@ weather_boot =
 
 I drew `r scales::comma(nrow(weather_boot), accuracy = 1)` bootstrap samples, each containing `r nrow(central_park)` Central Park days sampled with replacement. For each sample, I recorded the model’s R-squared and divided the minimum-temperature coefficient by the precipitation coefficient.
 
+```{r p2_weather_intervals}
+weather_intervals =
+  weather_boot |>
+  pivot_longer(
+    cols = c(r_squared, slope_ratio),
+    names_to = "statistic",
+    values_to = "estimate"
+  ) |>
+  group_by(statistic) |>
+  summarise(
+    lower = quantile(estimate, 0.025),
+    upper = quantile(estimate, 0.975),
+    .groups = "drop"
+  )
+
+weather_observed |>
+  pivot_longer(everything(), names_to = "statistic", values_to = "estimate") |>
+  left_join(weather_intervals, by = "statistic") |>
+  mutate(
+    statistic = if_else(statistic == "r_squared", "R-squared", "Slope ratio")
+  ) |>
+  knitr::kable(
+    col.names = c("Statistic", "Original estimate", "2.5th percentile", "97.5th percentile"),
+    digits = 4,
+    caption = "Original estimates and 95% bootstrap percentile intervals for Central Park"
+  )
+```
+
+```{r p2_r_squared_plot, fig.height=4.8}
+weather_boot |>
+  ggplot(aes(x = r_squared)) +
+  geom_histogram(binwidth = 0.0015, fill = "#0072B2", color = "white") +
+  geom_vline(
+    xintercept = quantile(weather_boot$r_squared, c(0.025, 0.975)),
+    linetype = "dashed", color = "#A14600"
+  ) +
+  labs(
+    title = "Bootstrap distribution of R-squared",
+    subtitle = "Dashed lines mark the 2.5th and 97.5th percentiles.",
+    x = "R-squared for daily maximum temperature",
+    y = "Number of bootstrap samples"
+  )
+```
+
+The R-squared estimates clustered around a median of `r sprintf("%.3f", median(weather_boot$r_squared))`, with a slightly longer tail toward lower values.
+
+```{r p2_slope_ratio_plot, fig.height=4.8}
+weather_boot |>
+  ggplot(aes(x = slope_ratio)) +
+  stat_ecdf(geom = "step", color = "#0072B2", linewidth = 0.9) +
+  geom_vline(
+    xintercept = quantile(weather_boot$slope_ratio, c(0.025, 0.975)),
+    linetype = "dashed", color = "#A14600"
+  ) +
+  scale_x_continuous(
+    transform = scales::transform_pseudo_log(sigma = 100, base = 10),
+    breaks = c(-100000, -10000, -1000, 0, 1000, 10000, 100000),
+    labels = scales::label_number(big.mark = ",", accuracy = 1)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 1, 0.25),
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = "Most slope ratios are negative, with long tails on both sides",
+    subtitle = "Dashed lines mark the 2.5th and 97.5th percentiles.",
+    x = "Minimum-temperature slope / precipitation slope (pseudo-log scale)",
+    y = "Share of estimates at or below x"
+  )
+```
+
+The coefficient ratio was negative in `r scales::percent(mean(weather_boot$slope_ratio < 0), accuracy = 0.1)` of the samples, with a median of `r sprintf("%.0f", median(weather_boot$slope_ratio))`. The precipitation coefficient came close to zero on either side, producing long tails in both directions and a wide 95% percentile interval.
+
 
