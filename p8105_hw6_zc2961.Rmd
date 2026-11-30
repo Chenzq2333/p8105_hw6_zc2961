@@ -76,3 +76,41 @@ baltimore_or = extract_sex_or(baltimore_fit)
 
 In Baltimore, cases with male victims had `r sprintf("%.3f", baltimore_or$odds_ratio)` times the estimated odds of closure by arrest compared with cases with female victims of the same age and race (95% CI `r sprintf("%.3f", baltimore_or$lower_ci)` to `r sprintf("%.3f", baltimore_or$upper_ci)`).
 
+
+```{r p1_city_models}
+city_results =
+  homicide_df |>
+  nest(data = -city_state) |>
+  mutate(
+    model = map(data, fit_homicide_model),
+    result = map(model, extract_sex_or)
+  ) |>
+  select(city_state, result) |>
+  unnest(cols = result) |>
+  arrange(odds_ratio)
+```
+
+```{r p1_city_plot, fig.width=8, fig.height=11.5, out.width="100%", fig.alt="City-specific male-to-female adjusted odds ratios with 95% confidence intervals, sorted by estimate."}
+city_results |>
+  mutate(city_state = fct_reorder(city_state, odds_ratio)) |>
+  ggplot(aes(x = odds_ratio, y = city_state)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "grey45") +
+  geom_segment(
+    aes(x = lower_ci, xend = upper_ci, yend = city_state),
+    linewidth = 0.6, color = "grey55"
+  ) +
+  geom_point(size = 2, color = "#0072B2") +
+  scale_x_log10(breaks = c(0.125, 0.25, 0.5, 1, 2, 4)) +
+  labs(
+    title = "Adjusted odds of arrest by city",
+    subtitle = "Male versus female victims, adjusted for age and race",
+    x = "Adjusted odds ratio (log scale)",
+    y = NULL,
+    caption = "Horizontal bars show 95% confidence intervals. The dashed line marks equal odds."
+  ) +
+  theme(axis.text.y = element_text(size = 9.5))
+```
+
+The estimated odds of arrest were lower for cases with male victims in `r sum(city_results$odds_ratio < 1)` of `r nrow(city_results)` cities. In `r sum(city_results$upper_ci < 1)` cities, the entire 95% interval fell below 1. The largest estimate was in `r last(city_results$city_state)` (OR `r sprintf("%.2f", last(city_results$odds_ratio))`), where the interval included 1.
+
+
