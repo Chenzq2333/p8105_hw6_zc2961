@@ -1,0 +1,78 @@
+---
+title: "Homework 6"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  fig.width = 9,
+  fig.height = 6,
+  dpi = 150,
+  out.width = "95%"
+)
+
+theme_set(
+  theme_minimal(base_size = 14) +
+    theme(legend.position = "bottom")
+)
+```
+
+## Problem 1
+
+```{r p1_clean}
+homicide_df =
+  read_csv(
+    "data/homicide-data.csv",
+    col_select = c(city, state, disposition, victim_age, victim_sex, victim_race),
+    col_types = cols(.default = col_character()),
+    na = c("", "NA", "Unknown")
+  ) |>
+  mutate(
+    city_state = str_c(city, str_to_upper(state), sep = ", "),
+    solved = as.integer(disposition == "Closed by arrest"),
+    victim_age = as.numeric(victim_age)
+  ) |>
+  filter(
+    !city_state %in% c("Dallas, TX", "Phoenix, AZ", "Kansas City, MO", "Tulsa, AL"),
+    victim_race %in% c("Black", "White"),
+    victim_sex %in% c("Female", "Male")
+  ) |>
+  drop_na(victim_age, solved) |>
+  mutate(
+    victim_sex = factor(victim_sex, levels = c("Female", "Male")),
+    victim_race = factor(victim_race, levels = c("White", "Black"))
+  ) |>
+  select(city_state, solved, victim_age, victim_sex, victim_race)
+```
+
+I counted a case as solved if it closed with an arrest. After the city exclusions, the analysis included `r scales::comma(nrow(homicide_df), accuracy = 1)` Black or White victims with recorded age and sex across `r n_distinct(homicide_df$city_state)` cities.
+
+```{r p1_baltimore}
+fit_homicide_model = function(city_data) {
+  glm(
+    solved ~ victim_age + victim_sex + victim_race,
+    data = city_data,
+    family = binomial()
+  )
+}
+
+extract_sex_or = function(model) {
+  broom::tidy(model, conf.int = TRUE, exponentiate = TRUE) |>
+    filter(term == "victim_sexMale") |>
+    select(odds_ratio = estimate, lower_ci = conf.low, upper_ci = conf.high)
+}
+
+baltimore_fit =
+  homicide_df |>
+  filter(city_state == "Baltimore, MD") |>
+  fit_homicide_model()
+
+baltimore_or = extract_sex_or(baltimore_fit)
+```
+
+In Baltimore, cases with male victims had `r sprintf("%.3f", baltimore_or$odds_ratio)` times the estimated odds of closure by arrest compared with cases with female victims of the same age and race (95% CI `r sprintf("%.3f", baltimore_or$lower_ci)` to `r sprintf("%.3f", baltimore_or$upper_ci)`).
+
